@@ -1,0 +1,2344 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="theme-color" content="#1e88e5" />
+<title>⚽ 슈퍼 세이브! — 카메라 모션 골키퍼</title>
+<style>
+  :root {
+    --sky-top: #1d75e8;
+    --sky-mid: #53b8ff;
+    --sky-bot: #c7f0ff;
+    --grass-light: #4cd15a;
+    --grass-dark: #38b847;
+    --gold: #ffd43b;
+    --gold-deep: #f59f00;
+    --coral: #ff5b5b;
+    --navy: #0e243d;
+    --card-bg: rgba(255, 255, 255, 0.94);
+    --line: rgba(14, 36, 61, 0.12);
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+    --safe-l: env(safe-area-inset-left, 0px);
+    --safe-r: env(safe-area-inset-right, 0px);
+  }
+
+  * {
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #14532d;
+    font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+    color: var(--navy);
+    touch-action: none;
+  }
+
+  #app {
+    position: relative;
+    width: 100vw;
+    height: 100dvh;
+    overflow: hidden;
+    background: linear-gradient(180deg, var(--sky-top), var(--sky-mid) 48%, var(--grass-light) 48%, var(--grass-dark));
+  }
+
+  #gameCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    z-index: 2;
+  }
+
+  #cameraPreview {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 1;
+    transition: opacity 0.25s ease;
+  }
+
+  /* Mini picture-in-picture camera badge during play */
+  #pipWrap {
+    position: absolute;
+    right: calc(12px + var(--safe-r));
+    bottom: calc(12px + var(--safe-b));
+    width: 112px;
+    height: 84px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 2.5px solid rgba(255, 255, 255, 0.9);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+    background: #0b1929;
+    z-index: 12;
+    display: none;
+    pointer-events: none;
+  }
+  #pipWrap.visible { display: block; }
+  #pipCanvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  #pipLabel {
+    position: absolute;
+    left: 6px;
+    bottom: 4px;
+    font-size: 10px;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.8);
+    letter-spacing: 0.02em;
+  }
+
+  /* HUD */
+  #hud {
+    position: absolute;
+    top: calc(10px + var(--safe-t));
+    left: calc(12px + var(--safe-l));
+    right: calc(12px + var(--safe-r));
+    z-index: 15;
+    display: none;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    pointer-events: none;
+  }
+  #hud.visible { display: flex; }
+
+  .hud-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .hud-pill {
+    background: rgba(14, 36, 61, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #fff;
+    border: 1.5px solid rgba(255, 255, 255, 0.28);
+    border-radius: 999px;
+    padding: 7px 14px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 800;
+    font-size: 15px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+    font-variant-numeric: tabular-nums;
+  }
+  .hud-pill .lbl {
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.8;
+  }
+  .hud-pill.score {
+    background: linear-gradient(135deg, #0f2e52, #185191);
+    font-size: 18px;
+    padding: 7px 16px;
+  }
+  .hud-pill.combo {
+    background: linear-gradient(135deg, #f59f00, #ff6b2b);
+    border-color: rgba(255,255,255,0.6);
+    transform: scale(1);
+    transition: transform 0.15s ease;
+  }
+  .hud-pill.combo.pop { transform: scale(1.16); }
+  .hud-pill.timer.urgent {
+    background: linear-gradient(135deg, #d63031, #ff5b5b);
+    animation: pulse 0.7s infinite alternate;
+  }
+
+  @keyframes pulse {
+    from { transform: scale(1); }
+    to { transform: scale(1.06); }
+  }
+
+  .hud-btn {
+    pointer-events: auto;
+    appearance: none;
+    border: 1.5px solid rgba(255, 255, 255, 0.45);
+    background: rgba(14, 36, 61, 0.72);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #fff;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    font-size: 19px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+    transition: transform 0.1s ease;
+  }
+  .hud-btn:active { transform: scale(0.92); }
+
+  /* Mode status badge bottom-left */
+  #modeBadge {
+    position: absolute;
+    left: calc(12px + var(--safe-l));
+    bottom: calc(12px + var(--safe-b));
+    z-index: 12;
+    display: none;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 999px;
+    background: rgba(14, 36, 61, 0.68);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 700;
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    pointer-events: none;
+  }
+  #modeBadge.visible { display: flex; }
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #51cf66;
+    box-shadow: 0 0 8px #51cf66;
+  }
+  .status-dot.warn { background: #fcc419; box-shadow: 0 0 8px #fcc419; }
+  .status-dot.touch { background: #74c0fc; box-shadow: 0 0 8px #74c0fc; }
+
+  /* Overlay Screens */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(16px + var(--safe-t)) calc(16px + var(--safe-r)) calc(16px + var(--safe-b)) calc(16px + var(--safe-l));
+    background: rgba(10, 28, 48, 0.34);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    opacity: 1;
+    transition: opacity 0.22s ease;
+    overflow-y: auto;
+  }
+  .overlay.hidden {
+    display: none;
+  }
+
+  .panel {
+    width: 100%;
+    max-width: 440px;
+    background: var(--card-bg);
+    border-radius: 26px;
+    padding: 22px 20px 20px;
+    box-shadow: 0 22px 54px rgba(0, 0, 0, 0.32), 0 0 0 3px rgba(255, 255, 255, 0.85);
+    text-align: center;
+    max-height: 92dvh;
+    overflow-y: auto;
+  }
+
+  .logo-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #e7f5ff;
+    color: #1971c2;
+    font-size: 12px;
+    font-weight: 800;
+    padding: 5px 12px;
+    border-radius: 999px;
+    margin-bottom: 8px;
+  }
+
+  .title {
+    margin: 2px 0 6px;
+    font-size: clamp(28px, 7vw, 36px);
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    color: var(--navy);
+    line-height: 1.12;
+  }
+  .title .accent { color: #1971c2; }
+
+  .subtitle {
+    margin: 0 0 14px;
+    font-size: 14px;
+    line-height: 1.48;
+    color: #495057;
+    font-weight: 500;
+  }
+
+  .best-strip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #fff9db;
+    color: #9c5700;
+    border: 1.5px solid #ffe066;
+    border-radius: 999px;
+    padding: 5px 14px;
+    font-size: 13px;
+    font-weight: 800;
+    margin-bottom: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .seg-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  .seg-row.two { grid-template-columns: repeat(2, 1fr); }
+
+  .seg-btn {
+    appearance: none;
+    border: 1.5px solid var(--line);
+    background: #f8f9fa;
+    color: #343a40;
+    border-radius: 13px;
+    padding: 10px 6px;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    min-height: 44px;
+    transition: all 0.14s ease;
+  }
+  .seg-btn small {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    opacity: 0.72;
+    margin-top: 1px;
+  }
+  .seg-btn.active {
+    background: #1971c2;
+    border-color: #1864ab;
+    color: #fff;
+    box-shadow: 0 4px 12px rgba(25, 113, 194, 0.3);
+  }
+  .seg-btn:active { transform: scale(0.96); }
+
+  .section-label {
+    text-align: left;
+    font-size: 12px;
+    font-weight: 800;
+    color: #495057;
+    margin: 10px 2px 6px;
+  }
+
+  .cta-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+    margin-top: 14px;
+  }
+
+  .btn-primary, .btn-secondary, .btn-ghost {
+    appearance: none;
+    border: none;
+    width: 100%;
+    min-height: 52px;
+    border-radius: 16px;
+    font-size: 16px;
+    font-weight: 900;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    transition: transform 0.12s ease, filter 0.12s ease;
+  }
+  .btn-primary {
+    background: linear-gradient(180deg, #ff7b29 0%, #f0511d 100%);
+    color: #fff;
+    box-shadow: 0 6px 0 #c13910, 0 12px 24px rgba(240, 81, 29, 0.34);
+  }
+  .btn-primary:active {
+    transform: translateY(3px);
+    box-shadow: 0 3px 0 #c13910, 0 6px 12px rgba(240, 81, 29, 0.25);
+  }
+  .btn-secondary {
+    background: #edf2ff;
+    color: #1c58b3;
+    border: 1.5px solid #bac8ff;
+    min-height: 46px;
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .btn-secondary:active { transform: scale(0.97); }
+  .btn-ghost {
+    background: transparent;
+    color: #495057;
+    min-height: 40px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .privacy-note {
+    margin-top: 12px;
+    font-size: 11.5px;
+    color: #6c757d;
+    line-height: 1.45;
+  }
+
+  .alert-box {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #fff4e6;
+    border: 1.5px solid #ffc078;
+    color: #8c3d00;
+    font-size: 12.5px;
+    line-height: 1.45;
+    text-align: left;
+    display: none;
+  }
+  .alert-box.visible { display: block; }
+
+  /* Loading bar */
+  .loader-wrap {
+    padding: 18px 8px;
+  }
+  .spinner {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    border: 5px solid #e7f5ff;
+    border-top-color: #1971c2;
+    margin: 0 auto 14px;
+    animation: spin 0.85s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Settings sliders */
+  .setting-row {
+    text-align: left;
+    margin: 12px 0;
+  }
+  .setting-head {
+    display: flex;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--navy);
+    margin-bottom: 6px;
+  }
+  .setting-val { color: #1971c2; font-variant-numeric: tabular-nums; }
+  input[type="range"] {
+    width: 100%;
+    accent-color: #1971c2;
+    height: 28px;
+    cursor: pointer;
+  }
+
+  .tip-list {
+    text-align: left;
+    margin: 10px 0 4px;
+    padding: 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .tip-list li {
+    background: #f8f9fa;
+    border: 1px solid #e9ecef;
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: #343a40;
+  }
+  .tip-list li b { color: #1864ab; }
+
+  /* Stats grid on result screen */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin: 14px 0;
+  }
+  .stat-card {
+    background: #f1f3f5;
+    border-radius: 14px;
+    padding: 10px 6px;
+  }
+  .stat-num {
+    font-size: 22px;
+    font-weight: 900;
+    color: var(--navy);
+    font-variant-numeric: tabular-nums;
+  }
+  .stat-lbl {
+    font-size: 11px;
+    font-weight: 700;
+    color: #6c757d;
+    margin-top: 2px;
+  }
+
+  .rank-badge {
+    display: inline-block;
+    padding: 6px 16px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #ffd43b, #fab005);
+    color: #4f2c00;
+    font-size: 15px;
+    font-weight: 900;
+    margin-bottom: 6px;
+  }
+
+  .new-best-pill {
+    display: inline-block;
+    background: #ff6b6b;
+    color: #fff;
+    font-size: 12px;
+    font-weight: 900;
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+
+  @media (min-width: 720px) and (orientation: landscape) {
+    .panel { max-width: 480px; padding: 24px 26px; }
+    #pipWrap { width: 152px; height: 114px; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <video id="cameraPreview" playsinline muted autoplay></video>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- Mini camera + skeleton mirror -->
+  <div id="pipWrap">
+    <canvas id="pipCanvas" width="160" height="120"></canvas>
+    <div id="pipLabel">CAM</div>
+  </div>
+
+  <!-- Active play HUD -->
+  <div id="hud">
+    <div class="hud-group">
+      <div class="hud-pill score">
+        <span>🧤</span>
+        <span id="hudScore">0</span>
+      </div>
+      <div class="hud-pill combo" id="hudCombo" style="display:none;">
+        <span id="hudComboText">2x</span>
+      </div>
+    </div>
+
+    <div class="hud-group">
+      <div class="hud-pill timer" id="hudTimer">
+        <span id="hudTimerIcon">⏱</span>
+        <span id="hudTimerVal">60</span>
+      </div>
+      <button class="hud-btn" id="btnSound" aria-label="소리 켜기/끄기">🔊</button>
+      <button class="hud-btn" id="btnSettings" aria-label="설정">⚙️</button>
+    </div>
+  </div>
+
+  <div id="modeBadge">
+    <span class="status-dot" id="statusDot"></span>
+    <span id="statusText">손 추적 중</span>
+  </div>
+
+  <!-- 1. Start Overlay -->
+  <div class="overlay" id="startOverlay">
+    <div class="panel">
+      <div class="logo-badge">⚽ CAMERA MOTION SPORTS</div>
+      <h1 class="title">슈퍼 <span class="accent">세이브!</span></h1>
+      <p class="subtitle">양손으로 날아오는 슈팅을 팡팡 막아 보세요!<br>폰 전면 카메라로 상체·양손을 실시간 인식해요.</p>
+
+      <div class="best-strip">🏆 최고 기록 <span id="startBest">0</span>점</div>
+
+      <div class="section-label">게임 모드</div>
+      <div class="seg-row two" id="modeSelect">
+        <button class="seg-btn active" data-mode="time">60초 챌린지<small>제한 시간 최고점</small></button>
+        <button class="seg-btn" data-mode="lives">서든데스<small>❤️ 3번 실점 종료</small></button>
+      </div>
+
+      <div class="section-label">난이도</div>
+      <div class="seg-row" id="diffSelect">
+        <button class="seg-btn active" data-diff="easy">쉬움<small>입문·어린이</small></button>
+        <button class="seg-btn" data-diff="normal">보통<small>가족 대결</small></button>
+        <button class="seg-btn" data-diff="hard">도전<small>커브·고속 슛</small></button>
+      </div>
+
+      <div class="alert-box" id="envAlert"></div>
+
+      <div class="cta-stack">
+        <button class="btn-primary" id="btnStartCamera">📷 카메라 켜고 시작!</button>
+        <button class="btn-secondary" id="btnStartTouch">👆 카메라 없이 터치·마우스로 연습</button>
+        <button class="btn-ghost" id="btnOpenTips">📺 TV 미러링 &amp; 카메라 거치 팁</button>
+      </div>
+
+      <div class="privacy-note">
+        🔒 카메라는 브라우저 안에서만 분석되며 영상은 외부 서버로 전송되지 않아요.<br>
+        (Google MediaPipe Pose · 아이폰 사파리는 HTTPS 주소에서만 카메라가 켜져요)
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Loading Overlay -->
+  <div class="overlay hidden" id="loadOverlay">
+    <div class="panel">
+      <div class="loader-wrap">
+        <div class="spinner"></div>
+        <h2 style="margin:0 0 8px; font-size:21px; font-weight:900;" id="loadTitle">카메라와 AI 준비 중…</h2>
+        <p style="margin:0; font-size:13.5px; color:#495057; line-height:1.5;" id="loadDesc">
+          첫 실행 시 관절 인식 모델을 불러오느라 3~8초 정도 걸릴 수 있어요.
+        </p>
+      </div>
+      <button class="btn-secondary" id="btnCancelLoad" style="margin-top:8px;">터치 모드로 먼저 해보기</button>
+    </div>
+  </div>
+
+  <!-- 3. Settings / Pause Overlay -->
+  <div class="overlay hidden" id="settingsOverlay">
+    <div class="panel">
+      <h2 style="margin:0 0 4px; font-size:22px; font-weight:900;">⚙️ 경기 설정 &amp; 민감도</h2>
+      <p style="margin:0 0 12px; font-size:13px; color:#6c757d;">방 크기에 맞춰 움직임 폭을 편하게 조절하세요.</p>
+
+      <div class="setting-row">
+        <div class="setting-head">
+          <span>카메라 움직임 민감도</span>
+          <span class="setting-val" id="valSens">1.35×</span>
+        </div>
+        <input type="range" id="rangeSens" min="0.8" max="2.1" step="0.05" value="1.35" />
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-head">
+          <span>장갑 크기 (세이브 판정)</span>
+          <span class="setting-val" id="valGlove">크게</span>
+        </div>
+        <div class="seg-row" id="gloveSelect">
+          <button class="seg-btn" data-glove="normal">보통</button>
+          <button class="seg-btn active" data-glove="big">크게</button>
+          <button class="seg-btn" data-glove="jumbo">점보</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-head">
+          <span>배경 카메라 비치기</span>
+          <span class="setting-val" id="valCamBg">25%</span>
+        </div>
+        <div class="seg-row" id="camBgSelect">
+          <button class="seg-btn" data-cambg="0">끄기</button>
+          <button class="seg-btn active" data-cambg="0.25">은은하게</button>
+          <button class="seg-btn" data-cambg="0.5">선명하게</button>
+        </div>
+      </div>
+
+      <div class="setting-row">
+        <div class="setting-head">
+          <span>오른쪽 아래 미니 카메라 창</span>
+          <span class="setting-val" id="valPip">켜짐</span>
+        </div>
+        <div class="seg-row two" id="pipSelect">
+          <button class="seg-btn active" data-pip="on">표시</button>
+          <button class="seg-btn" data-pip="off">숨김</button>
+        </div>
+      </div>
+
+      <div class="cta-stack">
+        <button class="btn-primary" id="btnResume">계속 플레이!</button>
+        <button class="btn-secondary" id="btnRestart">처음부터 다시 시작</button>
+        <button class="btn-ghost" id="btnGoHome">🏠 메인 화면으로</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4. Tips Overlay -->
+  <div class="overlay hidden" id="tipsOverlay">
+    <div class="panel">
+      <h2 style="margin:0 0 8px; font-size:22px; font-weight:900;">📺 TV 미러링 &amp; 카메라 팁</h2>
+      <ul class="tip-list">
+        <li><b>1. 거치 위치:</b> 폰을 TV 아래나 선반에 세우고 <b>1.5~2m</b> 떨어져 서세요. 상체와 양손이 다 보이면 인식이 아주 깔끔해요.</li>
+        <li><b>2. 조명:</b> 등 뒤에 큰 창문(역광)이 없는 밝은 거실 조명이 가장 좋아요.</li>
+        <li><b>3. TV 큰 화면:</b> 아이폰 제어 센터 → <b>화면 미러링</b>으로 TV에 연결한 뒤, 폰을 가로로 돌리면 오락실 느낌이 확 살아요!</li>
+        <li><b>4. 좁은 공간 팁:</b> ⚙️ 설정에서 <b>카메라 움직임 민감도</b>를 높이면 팔만 가볍게 뻗어도 골대 구석까지 닿아요.</li>
+        <li><b>5. 아이폰 카메라 권한:</b> 파일로 바로 열면 카메라가 차단돼요. Netlify Drop이나 GitHub Pages 같은 <b>HTTPS 주소</b>에 올려서 사파리로 열어 주세요.</li>
+      </ul>
+      <div class="cta-stack">
+        <button class="btn-primary" id="btnCloseTips">알겠어요!</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5. Result Overlay -->
+  <div class="overlay hidden" id="resultOverlay">
+    <div class="panel">
+      <div class="rank-badge" id="resRank">골든 글러브!</div>
+      <h2 style="margin:4px 0 4px; font-size:32px; font-weight:900; font-variant-numeric: tabular-nums;">
+        <span id="resScore">0</span>점
+        <span class="new-best-pill" id="resNewBest" style="display:none;">NEW!</span>
+      </h2>
+      <p style="margin:0 0 6px; font-size:13.5px; color:#495057;" id="resComment">정말 멋진 선방이었어요!</p>
+
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-num" id="resSaves">0</div>
+          <div class="stat-lbl">선방</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="resMaxCombo">0</div>
+          <div class="stat-lbl">최고 콤보</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-num" id="resRate">0%</div>
+          <div class="stat-lbl">방어율</div>
+        </div>
+      </div>
+
+      <div class="best-strip" style="margin-bottom:4px;">🏆 이 모드 최고 기록 <span id="resBest">0</span>점</div>
+
+      <div class="cta-stack">
+        <button class="btn-primary" id="btnPlayAgain">🔄 한 판 더!</button>
+        <button class="btn-secondary" id="btnResultHome">🏠 난이도·모드 바꾸기</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+/* =====================================================================
+ *  슈퍼 세이브! (Super Save!) — Single-file Camera Motion Keeper Game
+ *  MediaPipe PoseLandmarker (@mediapipe/tasks-vision) + Touch fallback
+ * ===================================================================== */
+
+const MEDIAPIPE_WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/wasm";
+const MEDIAPIPE_BUNDLE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35/vision_bundle.mjs";
+const POSE_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+
+const DIFF_CONFIG = {
+  easy: {
+    label: "쉬움",
+    shotIntervalMin: 1.55,
+    shotIntervalMax: 2.15,
+    flightTime: 1.38,
+    telegraphTime: 0.62,
+    curveChance: 0.0,
+    goldenChance: 0.16,
+  },
+  normal: {
+    label: "보통",
+    shotIntervalMin: 1.15,
+    shotIntervalMax: 1.65,
+    flightTime: 1.08,
+    telegraphTime: 0.48,
+    curveChance: 0.25,
+    goldenChance: 0.18,
+  },
+  hard: {
+    label: "도전",
+    shotIntervalMin: 0.85,
+    shotIntervalMax: 1.28,
+    flightTime: 0.86,
+    telegraphTime: 0.36,
+    curveChance: 0.45,
+    goldenChance: 0.20,
+  },
+};
+
+const GLOVE_SCALE = {
+  normal: 0.88,
+  big: 1.12,
+  jumbo: 1.36,
+};
+
+const GLOVE_LABEL = {
+  normal: "보통",
+  big: "크게",
+  jumbo: "점보",
+};
+
+// ---------------- DOM ----------------
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const video = document.getElementById("cameraPreview");
+const pipWrap = document.getElementById("pipWrap");
+const pipCanvas = document.getElementById("pipCanvas");
+const pipCtx = pipCanvas.getContext("2d");
+
+const hud = document.getElementById("hud");
+const hudScore = document.getElementById("hudScore");
+const hudCombo = document.getElementById("hudCombo");
+const hudComboText = document.getElementById("hudComboText");
+const hudTimer = document.getElementById("hudTimer");
+const hudTimerIcon = document.getElementById("hudTimerIcon");
+const hudTimerVal = document.getElementById("hudTimerVal");
+const modeBadge = document.getElementById("modeBadge");
+const statusDot = document.getElementById("statusDot");
+const statusText = document.getElementById("statusText");
+
+const startOverlay = document.getElementById("startOverlay");
+const loadOverlay = document.getElementById("loadOverlay");
+const settingsOverlay = document.getElementById("settingsOverlay");
+const tipsOverlay = document.getElementById("tipsOverlay");
+const resultOverlay = document.getElementById("resultOverlay");
+const envAlert = document.getElementById("envAlert");
+
+const btnSound = document.getElementById("btnSound");
+const btnSettings = document.getElementById("btnSettings");
+const rangeSens = document.getElementById("rangeSens");
+const valSens = document.getElementById("valSens");
+const valGlove = document.getElementById("valGlove");
+const valCamBg = document.getElementById("valCamBg");
+const valPip = document.getElementById("valPip");
+
+// ---------------- Persistent Preferences ----------------
+const PREF_KEY = "supersave_prefs_v1";
+const BEST_PREFIX = "supersave_best_v1_";
+
+function loadPrefs() {
+  try {
+    const raw = localStorage.getItem(PREF_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch (_) {}
+  return {};
+}
+function savePrefs() {
+  try {
+    localStorage.setItem(PREF_KEY, JSON.stringify({
+      mode: state.mode,
+      diff: state.diff,
+      sens: state.sens,
+      gloveSize: state.gloveSize,
+      camBg: state.camBg,
+      showPip: state.showPip,
+      soundOn: state.soundOn,
+    }));
+  } catch (_) {}
+}
+function getBest(mode, diff) {
+  try {
+    return parseInt(localStorage.getItem(`${BEST_PREFIX}${mode}_${diff}`) || "0", 10) || 0;
+  } catch (_) {
+    return 0;
+  }
+}
+function setBest(mode, diff, score) {
+  try {
+    localStorage.setItem(`${BEST_PREFIX}${mode}_${diff}`, String(score));
+  } catch (_) {}
+}
+
+// ---------------- Game State ----------------
+const prefs = loadPrefs();
+const state = {
+  phase: "menu", // menu | loading | countdown | playing | paused | result
+  inputMode: "touch", // camera | touch
+  mode: prefs.mode || "time",
+  diff: prefs.diff || "easy",
+  sens: typeof prefs.sens === "number" ? prefs.sens : 1.35,
+  gloveSize: prefs.gloveSize || "big",
+  camBg: typeof prefs.camBg === "number" ? prefs.camBg : 0.25,
+  showPip: prefs.showPip !== false,
+  soundOn: prefs.soundOn !== false,
+
+  score: 0,
+  saves: 0,
+  misses: 0,
+  combo: 0,
+  maxCombo: 0,
+  timeLeft: 60,
+  lives: 3,
+  countdownTimer: 0,
+  nextShotTimer: 1.0,
+  screenShake: 0,
+  flashAlpha: 0,
+  flashColor: "#fff",
+  goalFlash: 0,
+  netWave: 0,
+
+  balls: [],
+  particles: [],
+  popups: [],
+  crowdPhase: 0,
+  kickerAnim: 0,
+  kickerTargetX: 0.5,
+
+  // Hands in normalized screen coordinates [0..1]
+  hands: {
+    left: { x: 0.32, y: 0.60, vx: 0, vy: 0, tx: 0.32, ty: 0.60, seen: false, hitPop: 0 },
+    right: { x: 0.68, y: 0.60, vx: 0, vy: 0, tx: 0.68, ty: 0.60, seen: false, hitPop: 0 },
+  },
+  torso: { x: 0.5, y: 0.65, seen: false },
+  poseDetected: false,
+  lastPoseTime: 0,
+  lastVideoTime: -1,
+  lastFrameTime: 0,
+  elapsed: 0,
+};
+
+let width = window.innerWidth;
+let height = window.innerHeight;
+let dpr = Math.min(window.devicePixelRatio || 1, 2);
+let goalRect = { x: 0, y: 0, w: 0, h: 0 };
+
+// MediaPipe
+let poseLandmarker = null;
+let cameraStream = null;
+let loadingCanceled = false;
+let poseLandmarksCache = null;
+
+// ---------------- Sound Engine (Web Audio API) ----------------
+let audioCtx = null;
+function ensureAudio() {
+  if (!state.soundOn) return null;
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+    return audioCtx;
+  } catch (_) {
+    return null;
+  }
+}
+
+function playTone(freq, dur, type = "sine", vol = 0.14, slideTo = null, delay = 0) {
+  const ac = ensureAudio();
+  if (!ac) return;
+  const t = ac.currentTime + delay;
+  const osc = ac.createOscillator();
+  const gain = ac.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t);
+  if (slideTo !== null) osc.frequency.exponentialRampToValueAtTime(Math.max(40, slideTo), t + dur);
+  gain.gain.setValueAtTime(0.001, t);
+  gain.gain.linearRampToValueAtTime(vol, t + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  osc.connect(gain);
+  gain.connect(ac.destination);
+  osc.start(t);
+  osc.stop(t + dur + 0.02);
+}
+
+function sfxKick() {
+  playTone(170, 0.14, "triangle", 0.22, 48);
+  playTone(90, 0.12, "sine", 0.18, 35);
+}
+function sfxSave(combo = 1, isGolden = false) {
+  const base = isGolden ? 587 : 440 + Math.min(combo, 10) * 28;
+  playTone(base, 0.14, "triangle", 0.18, base * 1.25);
+  playTone(base * 1.5, 0.18, "sine", 0.14, base * 1.65, 0.05);
+  if (isGolden) playTone(base * 2, 0.24, "sine", 0.12, null, 0.11);
+}
+function sfxMiss() {
+  playTone(230, 0.22, "sawtooth", 0.12, 110);
+  playTone(150, 0.26, "triangle", 0.11, 80, 0.12);
+}
+function sfxWhistle(double = false) {
+  playTone(2480, 0.18, "sine", 0.08, 2650);
+  playTone(2450, 0.16, "sine", 0.05, 2590, 0.02);
+  if (double) {
+    playTone(2480, 0.28, "sine", 0.09, 2680, 0.24);
+  }
+}
+function sfxTick(final = false) {
+  playTone(final ? 880 : 520, final ? 0.24 : 0.09, "triangle", 0.14);
+}
+function sfxFanfare() {
+  const notes = [523.25, 659.25, 783.99, 1046.5];
+  notes.forEach((n, i) => playTone(n, 0.28, "triangle", 0.14, null, i * 0.1));
+}
+
+// ---------------- Layout ----------------
+function resize() {
+  width = window.innerWidth;
+  height = window.innerHeight;
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  canvas.style.width = `${width}px`;
+  canvas.style.height = `${height}px`;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+  // Goal frame positioned nicely in the central zone for both portrait & landscape
+  const isLandscape = width > height * 1.1;
+  const maxW = isLandscape ? width * 0.72 : width * 0.90;
+  const maxH = isLandscape ? height * 0.56 : height * 0.44;
+  let gw = maxW;
+  let gh = gw * 0.52;
+  if (gh > maxH) {
+    gh = maxH;
+    gw = gh / 0.52;
+  }
+  goalRect = {
+    x: (width - gw) / 2,
+    y: isLandscape ? height * 0.19 : height * 0.25,
+    w: gw,
+    h: gh,
+  };
+}
+window.addEventListener("resize", resize);
+resize();
+
+// ---------------- Environment Check ----------------
+function checkCameraSupport() {
+  const isSecure = window.isSecureContext || location.hostname === "localhost" || location.hostname === "127.0.0.1";
+  const hasMedia = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  if (!isSecure || location.protocol === "file:") {
+    envAlert.innerHTML =
+      "<b>💡 안내:</b> 현재 파일(로컬)로 열려 있어 아이폰 사파리에서는 카메라가 차단돼요. " +
+      "지금 바로 아래 <b>터치·마우스 연습</b>으로 먼저 즐겨 보시고, " +
+      "실제 카메라는 Netlify Drop·GitHub Pages 같은 <b>HTTPS 주소</b>에 올려 열어 주세요!";
+    envAlert.classList.add("visible");
+  } else if (!hasMedia) {
+    envAlert.innerHTML =
+      "<b>💡 안내:</b> 이 브라우저에서는 카메라 API를 사용할 수 없어요. 사파리·크롬 최신 버전으로 열어 주세요.";
+    envAlert.classList.add("visible");
+  } else {
+    envAlert.classList.remove("visible");
+  }
+}
+
+// ---------------- UI Sync ----------------
+function syncUI() {
+  document.querySelectorAll("#modeSelect .seg-btn").forEach(b =>
+    b.classList.toggle("active", b.dataset.mode === state.mode)
+  );
+  document.querySelectorAll("#diffSelect .seg-btn").forEach(b =>
+    b.classList.toggle("active", b.dataset.diff === state.diff)
+  );
+  document.querySelectorAll("#gloveSelect .seg-btn").forEach(b =>
+    b.classList.toggle("active", b.dataset.glove === state.gloveSize)
+  );
+  document.querySelectorAll("#camBgSelect .seg-btn").forEach(b =>
+    b.classList.toggle("active", Number(b.dataset.cambg) === state.camBg)
+  );
+  document.querySelectorAll("#pipSelect .seg-btn").forEach(b =>
+    b.classList.toggle("active", (b.dataset.pip === "on") === state.showPip)
+  );
+  rangeSens.value = String(state.sens);
+  valSens.textContent = `${state.sens.toFixed(2)}×`;
+  valGlove.textContent = GLOVE_LABEL[state.gloveSize];
+  valCamBg.textContent = state.camBg === 0 ? "끄기" : `${Math.round(state.camBg * 100)}%`;
+  valPip.textContent = state.showPip ? "켜짐" : "숨김";
+  btnSound.textContent = state.soundOn ? "🔊" : "🔇";
+  document.getElementById("startBest").textContent = getBest(state.mode, state.diff).toLocaleString();
+  applyCameraVisibility();
+}
+
+function applyCameraVisibility() {
+  const showCam = state.inputMode === "camera" && (state.phase === "playing" || state.phase === "countdown" || state.phase === "paused");
+  video.style.opacity = showCam ? String(state.camBg) : "0";
+  pipWrap.classList.toggle("visible", showCam && state.showPip);
+}
+
+// ---------------- Camera + MediaPipe ----------------
+async function startCameraAndModel() {
+  loadingCanceled = false;
+  startOverlay.classList.add("hidden");
+  loadOverlay.classList.remove("hidden");
+  document.getElementById("loadTitle").textContent = "카메라 권한 확인 중…";
+  document.getElementById("loadDesc").textContent = "권한 팝업이 뜨면 '허용'을 눌러 주세요. 영상은 폰 안에서만 처리돼요.";
+
+  try {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error("이 환경에서는 카메라를 켤 수 없어요. HTTPS 주소인지 확인해 주세요.");
+    }
+
+    if (!cameraStream) {
+      cameraStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: "user",
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+        },
+        audio: false,
+      });
+    }
+    video.srcObject = cameraStream;
+    await video.play();
+
+    if (loadingCanceled) return;
+
+    if (!poseLandmarker) {
+      document.getElementById("loadTitle").textContent = "관절 인식 AI 불러오는 중…";
+      document.getElementById("loadDesc").textContent = "Google MediaPipe 모델을 내려받고 있어요 (첫 실행 3~8초).";
+
+      const mp = await import(MEDIAPIPE_BUNDLE_URL);
+      const vision = await mp.FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+      if (loadingCanceled) return;
+
+      try {
+        poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "GPU" },
+          runningMode: "VIDEO",
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.45,
+          minPosePresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45,
+        });
+      } catch (gpuErr) {
+        // Fallback to CPU delegate for older Safari/WebGL devices
+        poseLandmarker = await mp.PoseLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: POSE_MODEL_URL, delegate: "CPU" },
+          runningMode: "VIDEO",
+          numPoses: 1,
+          minPoseDetectionConfidence: 0.45,
+          minPosePresenceConfidence: 0.45,
+          minTrackingConfidence: 0.45,
+        });
+      }
+    }
+
+    if (loadingCanceled) return;
+
+    state.inputMode = "camera";
+    loadOverlay.classList.add("hidden");
+    beginCountdown();
+  } catch (err) {
+    loadOverlay.classList.add("hidden");
+    startOverlay.classList.remove("hidden");
+    const msg = err && err.name === "NotAllowedError"
+      ? "카메라 권한이 거부됐어요. 브라우저 설정에서 카메라를 허용하거나 아래 터치 모드로 즐겨 보세요!"
+      : (err && err.message ? err.message : "카메라 초기화에 실패했어요. 터치 모드로 먼저 플레이할 수 있어요.");
+    envAlert.innerHTML = `<b>⚠️ 카메라 연결 실패:</b> ${msg}`;
+    envAlert.classList.add("visible");
+  }
+}
+
+function stopCamera() {
+  if (cameraStream) {
+    cameraStream.getTracks().forEach(t => t.stop());
+    cameraStream = null;
+  }
+  video.srcObject = null;
+}
+
+function mapCameraPointToScreen(nx, ny) {
+  // Mirror horizontally (front camera), then expand movement around center using sensitivity
+  const mx = 1 - nx;
+  const sens = state.sens;
+  const sx = 0.5 + (mx - 0.5) * sens;
+  const sy = 0.52 + (ny - 0.52) * (sens * 0.95);
+  return {
+    x: Math.max(0.05, Math.min(0.95, sx)),
+    y: Math.max(0.14, Math.min(0.90, sy)),
+  };
+}
+
+function updatePoseTracking(nowMs) {
+  if (state.inputMode !== "camera" || !poseLandmarker || video.readyState < 2) return;
+  if (nowMs - state.lastPoseTime < 33) return; // ~30fps cap for smooth battery & heat
+  const vt = video.currentTime;
+  if (vt === state.lastVideoTime) return;
+  state.lastVideoTime = vt;
+  state.lastPoseTime = nowMs;
+
+  let result;
+  try {
+    result = poseLandmarker.detectForVideo(video, nowMs);
+  } catch (_) {
+    return;
+  }
+
+  const pose = result && result.landmarks && result.landmarks[0];
+  if (!pose) {
+    state.poseDetected = false;
+    state.hands.left.seen = false;
+    state.hands.right.seen = false;
+    state.torso.seen = false;
+    poseLandmarksCache = null;
+    return;
+  }
+  state.poseDetected = true;
+  poseLandmarksCache = pose;
+
+  // Estimate center of palm slightly past wrist using pinky(17/18) + index(19/20) if visible
+  const pickHand = (wristIdx, indexIdx, pinkyIdx, fallbackElbowIdx) => {
+    const w = pose[wristIdx];
+    const idx = pose[indexIdx];
+    const pk = pose[pinkyIdx];
+    const el = pose[fallbackElbowIdx];
+    if (!w || (w.visibility ?? 1) < 0.35) return null;
+    let hx = w.x;
+    let hy = w.y;
+    if (idx && pk && (idx.visibility ?? 1) > 0.35 && (pk.visibility ?? 1) > 0.35) {
+      hx = (w.x * 0.4 + idx.x * 0.3 + pk.x * 0.3);
+      hy = (w.y * 0.4 + idx.y * 0.3 + pk.y * 0.3);
+    } else if (el && (el.visibility ?? 1) > 0.4) {
+      hx = w.x + (w.x - el.x) * 0.22;
+      hy = w.y + (w.y - el.y) * 0.22;
+    }
+    return mapCameraPointToScreen(hx, hy);
+  };
+
+  // NOTE: After mirroring, anatomical left/right flip visually on screen. We track both as gloves.
+  const lPt = pickHand(15, 19, 17, 13);
+  const rPt = pickHand(16, 20, 18, 14);
+  if (lPt) {
+    state.hands.left.tx = lPt.x;
+    state.hands.left.ty = lPt.y;
+    state.hands.left.seen = true;
+  } else {
+    state.hands.left.seen = false;
+  }
+  if (rPt) {
+    state.hands.right.tx = rPt.x;
+    state.hands.right.ty = rPt.y;
+    state.hands.right.seen = true;
+  } else {
+    state.hands.right.seen = false;
+  }
+
+  // Torso (shoulder midpoint + nose cue for center blocks)
+  const ls = pose[11];
+  const rs = pose[12];
+  if (ls && rs && (ls.visibility ?? 1) > 0.4 && (rs.visibility ?? 1) > 0.4) {
+    const tp = mapCameraPointToScreen((ls.x + rs.x) * 0.5, (ls.y + rs.y) * 0.5 + 0.04);
+    state.torso.x = tp.x;
+    state.torso.y = tp.y;
+    state.torso.seen = true;
+  } else {
+    state.torso.seen = false;
+  }
+}
+
+function drawPip() {
+  if (!pipWrap.classList.contains("visible") || video.readyState < 2) return;
+  const pw = pipCanvas.width;
+  const ph = pipCanvas.height;
+  pipCtx.save();
+  pipCtx.clearRect(0, 0, pw, ph);
+  // Mirrored video
+  pipCtx.translate(pw, 0);
+  pipCtx.scale(-1, 1);
+  pipCtx.drawImage(video, 0, 0, pw, ph);
+  pipCtx.restore();
+
+  if (poseLandmarksCache) {
+    const p = poseLandmarksCache;
+    const line = (a, b) => {
+      if (!p[a] || !p[b] || (p[a].visibility ?? 1) < 0.35 || (p[b].visibility ?? 1) < 0.35) return;
+      pipCtx.beginPath();
+      pipCtx.moveTo((1 - p[a].x) * pw, p[a].y * ph);
+      pipCtx.lineTo((1 - p[b].x) * pw, p[b].y * ph);
+      pipCtx.stroke();
+    };
+    pipCtx.strokeStyle = "rgba(81, 207, 102, 0.9)";
+    pipCtx.lineWidth = 2.5;
+    line(11, 12); line(11, 13); line(13, 15);
+    line(12, 14); line(14, 16);
+    line(11, 23); line(12, 24);
+
+    // Hands highlighted
+    [15, 16].forEach(i => {
+      if (!p[i] || (p[i].visibility ?? 1) < 0.35) return;
+      pipCtx.beginPath();
+      pipCtx.arc((1 - p[i].x) * pw, p[i].y * ph, 6, 0, Math.PI * 2);
+      pipCtx.fillStyle = "#ffd43b";
+      pipCtx.fill();
+      pipCtx.lineWidth = 1.5;
+      pipCtx.strokeStyle = "#fff";
+      pipCtx.stroke();
+    });
+  }
+}
+
+// ---------------- Pointer / Touch Fallback ----------------
+function setPointerTarget(clientX, clientY) {
+  if (state.inputMode !== "touch") return;
+  const nx = Math.max(0.06, Math.min(0.94, clientX / width));
+  const ny = Math.max(0.14, Math.min(0.90, clientY / height));
+  // Spread both gloves nicely around pointer so dragging feels like a keeper dive!
+  const spread = Math.min(0.075, Math.max(0.045, 58 / width));
+  state.hands.left.tx = Math.max(0.05, nx - spread);
+  state.hands.left.ty = ny;
+  state.hands.left.seen = true;
+  state.hands.right.tx = Math.min(0.95, nx + spread);
+  state.hands.right.ty = ny;
+  state.hands.right.seen = true;
+  state.torso.x = nx;
+  state.torso.y = Math.min(0.92, ny + 0.08);
+  state.torso.seen = true;
+}
+
+canvas.addEventListener("pointerdown", e => {
+  ensureAudio();
+  setPointerTarget(e.clientX, e.clientY);
+});
+canvas.addEventListener("pointermove", e => {
+  if (state.inputMode !== "touch") return;
+  if (e.pointerType === "mouse" || e.buttons > 0 || state.phase === "playing" || state.phase === "countdown") {
+    setPointerTarget(e.clientX, e.clientY);
+  }
+});
+
+// ---------------- Gameplay Control ----------------
+function resetRoundState() {
+  state.score = 0;
+  state.saves = 0;
+  state.misses = 0;
+  state.combo = 0;
+  state.maxCombo = 0;
+  state.timeLeft = 60;
+  state.lives = 3;
+  state.balls = [];
+  state.particles = [];
+  state.popups = [];
+  state.nextShotTimer = 0.55;
+  state.screenShake = 0;
+  state.flashAlpha = 0;
+  state.goalFlash = 0;
+  state.netWave = 0;
+  state.kickerAnim = 0;
+  updateHud();
+}
+
+function beginCountdown() {
+  ensureAudio();
+  resetRoundState();
+  state.phase = "countdown";
+  state.countdownTimer = 2.99;
+  startOverlay.classList.add("hidden");
+  settingsOverlay.classList.add("hidden");
+  resultOverlay.classList.add("hidden");
+  hud.classList.add("visible");
+  modeBadge.classList.add("visible");
+  applyCameraVisibility();
+  sfxTick(false);
+}
+
+function finishGame() {
+  state.phase = "result";
+  sfxWhistle(true);
+  sfxFanfare();
+
+  const prevBest = getBest(state.mode, state.diff);
+  const isNewBest = state.score > prevBest;
+  if (isNewBest) setBest(state.mode, state.diff, state.score);
+
+  const total = state.saves + state.misses;
+  const rate = total > 0 ? Math.round((state.saves / total) * 100) : 0;
+
+  let rank = "루키 키퍼";
+  let comment = "좋은 워밍업이었어요! 한 판 더 해 볼까요?";
+  if (rate >= 92 && state.saves >= 10) {
+    rank = "👑 월드클래스 야신!";
+    comment = "철벽 방어 그 자체! 골대가 잠겨 있었네요!";
+  } else if (rate >= 78 && state.saves >= 6) {
+    rank = "🥇 골든 글러브!";
+    comment = "반사신경 최고예요! 가족이랑 점수 대결 가시죠!";
+  } else if (rate >= 58) {
+    rank = "🥈 국가대표 수문장!";
+    comment = "깔끔한 세이브가 많았어요. 콤보를 조금만 더 이어 보세요!";
+  }
+
+  document.getElementById("resRank").textContent = rank;
+  document.getElementById("resScore").textContent = state.score.toLocaleString();
+  document.getElementById("resNewBest").style.display = isNewBest ? "inline-block" : "none";
+  document.getElementById("resComment").textContent = comment;
+  document.getElementById("resSaves").textContent = String(state.saves);
+  document.getElementById("resMaxCombo").textContent = String(state.maxCombo);
+  document.getElementById("resRate").textContent = `${rate}%`;
+  document.getElementById("resBest").textContent = Math.max(prevBest, state.score).toLocaleString();
+
+  resultOverlay.classList.remove("hidden");
+  applyCameraVisibility();
+}
+
+function spawnBall() {
+  const cfg = DIFF_CONFIG[state.diff];
+  // Normalized position inside the goal (padding from frame)
+  const gx = 0.09 + Math.random() * 0.82;
+  const gy = 0.14 + Math.random() * 0.72;
+  const isGolden = Math.random() < cfg.goldenChance;
+  const hasCurve = Math.random() < cfg.curveChance;
+  const curveDir = Math.random() < 0.5 ? -1 : 1;
+  const curveAmp = hasCurve ? curveDir * (0.09 + Math.random() * 0.10) : 0;
+
+  // Start near penalty spot below horizon
+  const startX = 0.5 + (Math.random() - 0.5) * 0.22;
+  state.kickerTargetX = gx;
+  state.kickerAnim = 1;
+
+  state.balls.push({
+    id: Math.random().toString(36).slice(2),
+    state: "telegraph", // telegraph | flying | saved | missed
+    t: 0,
+    telegraphTime: isGolden ? cfg.telegraphTime * 1.1 : cfg.telegraphTime,
+    flightTime: isGolden ? cfg.flightTime * 1.05 : cfg.flightTime,
+    startX, // relative to canvas [0..1]
+    startY: 0.90,
+    targetGx: gx, // relative inside goalRect [0..1]
+    targetGy: gy,
+    curveAmp,
+    isGolden,
+    rotation: Math.random() * Math.PI * 2,
+    spin: (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 5),
+    deflectX: 0,
+    deflectY: 0,
+    deflectVx: 0,
+    deflectVy: 0,
+    deflectR: 20,
+    alpha: 1,
+    x: width * startX,
+    y: height * 0.90,
+    radius: 10,
+  });
+}
+
+function getBallPosition(ball, progress) {
+  const ease = 1 - Math.pow(1 - progress, 1.35);
+  const tx = goalRect.x + ball.targetGx * goalRect.w;
+  const ty = goalRect.y + ball.targetGy * goalRect.h;
+  const sx = ball.startX * width;
+  const sy = goalRect.y + goalRect.h * 0.98 + (height - (goalRect.y + goalRect.h)) * 0.62;
+
+  const curveOffset = Math.sin(progress * Math.PI) * ball.curveAmp * goalRect.w;
+  const arcOffset = Math.sin(progress * Math.PI) * goalRect.h * 0.32;
+
+  const x = sx + (tx - sx) * ease + curveOffset;
+  const y = sy + (ty - sy) * ease - arcOffset;
+  const baseTargetR = Math.max(20, Math.min(34, goalRect.w * 0.068));
+  const r = 8 + (baseTargetR - 8) * Math.pow(progress, 1.15);
+  return { x, y, r, tx, ty };
+}
+
+function burstParticles(x, y, color, count = 18, golden = false) {
+  for (let i = 0; i < count; i++) {
+    const a = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.35;
+    const sp = 110 + Math.random() * 260;
+    state.particles.push({
+      x, y,
+      vx: Math.cos(a) * sp,
+      vy: Math.sin(a) * sp - 40,
+      life: 0.45 + Math.random() * 0.35,
+      maxLife: 0.8,
+      r: 3.5 + Math.random() * 5,
+      color: golden ? ["#ffd43b", "#fff3bf", "#fab005", "#ffffff"][i % 4] : color,
+      shape: golden || i % 3 === 0 ? "star" : "circle",
+    });
+  }
+}
+
+function addPopup(x, y, text, color = "#ffd43b", size = 26) {
+  state.popups.push({
+    x, y,
+    text,
+    color,
+    size,
+    life: 0.95,
+    maxLife: 0.95,
+    vy: -65,
+  });
+}
+
+function updateHud() {
+  hudScore.textContent = state.score.toLocaleString();
+  if (state.combo >= 2) {
+    hudCombo.style.display = "flex";
+    hudComboText.textContent = `${state.combo} COMBO`;
+  } else {
+    hudCombo.style.display = "none";
+  }
+  if (state.mode === "time") {
+    hudTimerIcon.textContent = "⏱";
+    const sec = Math.max(0, Math.ceil(state.timeLeft));
+    hudTimerVal.textContent = `${sec}s`;
+    hudTimer.classList.toggle("urgent", sec <= 10 && state.phase === "playing");
+  } else {
+    hudTimerIcon.textContent = "";
+    hudTimerVal.textContent = "❤️".repeat(Math.max(0, state.lives)) + "🤍".repeat(Math.max(0, 3 - state.lives));
+    hudTimer.classList.toggle("urgent", state.lives === 1 && state.phase === "playing");
+  }
+
+  // Mode status dot
+  if (state.inputMode === "camera") {
+    if (state.poseDetected) {
+      statusDot.className = "status-dot";
+      statusText.textContent = "카메라 손 인식 중";
+    } else {
+      statusDot.className = "status-dot warn";
+      statusText.textContent = "상체가 보이게 서 주세요";
+    }
+  } else {
+    statusDot.className = "status-dot touch";
+    statusText.textContent = "터치·마우스 연습 모드";
+  }
+}
+
+function gloveRadiusPx() {
+  const base = Math.max(30, Math.min(48, goalRect.w * 0.095));
+  return base * GLOVE_SCALE[state.gloveSize];
+}
+
+// ---------------- Simulation Step ----------------
+function update(dt) {
+  state.elapsed += dt;
+  state.crowdPhase += dt * 3.4;
+  state.netWave = Math.max(0, state.netWave - dt * 2.2);
+  state.screenShake = Math.max(0, state.screenShake - dt * 26);
+  state.flashAlpha = Math.max(0, state.flashAlpha - dt * 2.4);
+  state.goalFlash = Math.max(0, state.goalFlash - dt * 2.0);
+  state.kickerAnim = Math.max(0, state.kickerAnim - dt * 1.9);
+
+  // Smooth glove motion
+  const lerp = 1 - Math.exp(-18 * dt);
+  ["left", "right"].forEach(side => {
+    const h = state.hands[side];
+    const px = h.x;
+    const py = h.y;
+    h.x += (h.tx - h.x) * lerp;
+    h.y += (h.ty - h.y) * lerp;
+    if (dt > 0.001) {
+      h.vx = (h.x - px) / dt;
+      h.vy = (h.y - py) / dt;
+    }
+    h.hitPop = Math.max(0, h.hitPop - dt * 4.5);
+  });
+
+  if (state.phase === "countdown") {
+    const prevSec = Math.ceil(state.countdownTimer);
+    state.countdownTimer -= dt;
+    const curSec = Math.ceil(state.countdownTimer);
+    if (curSec !== prevSec && curSec > 0) sfxTick(false);
+    if (state.countdownTimer <= 0) {
+      state.phase = "playing";
+      sfxWhistle(false);
+      addPopup(width / 2, height * 0.42, "PLAY!", "#ffd43b", 46);
+    }
+    updateHud();
+    return;
+  }
+
+  if (state.phase !== "playing") {
+    updateParticlesAndPopups(dt);
+    return;
+  }
+
+  // Timer
+  if (state.mode === "time") {
+    state.timeLeft -= dt;
+    if (state.timeLeft <= 0) {
+      state.timeLeft = 0;
+      updateHud();
+      finishGame();
+      return;
+    }
+  }
+
+  // Spawn shots
+  const cfg = DIFF_CONFIG[state.diff];
+  state.nextShotTimer -= dt;
+  if (state.nextShotTimer <= 0 && state.balls.filter(b => b.state === "telegraph" || b.state === "flying").length < 2) {
+    spawnBall();
+    state.nextShotTimer = cfg.shotIntervalMin + Math.random() * (cfg.shotIntervalMax - cfg.shotIntervalMin);
+  }
+
+  // Update balls
+  const gR = gloveRadiusPx();
+  for (let i = state.balls.length - 1; i >= 0; i--) {
+    const b = state.balls[i];
+    if (b.state === "telegraph") {
+      b.t += dt;
+      if (b.t >= b.telegraphTime) {
+        b.state = "flying";
+        b.t = 0;
+        sfxKick();
+      }
+    } else if (b.state === "flying") {
+      b.t += dt;
+      b.rotation += b.spin * dt;
+      const p = Math.min(1, b.t / b.flightTime);
+      const pos = getBallPosition(b, p);
+      b.x = pos.x;
+      b.y = pos.y;
+      b.radius = pos.r;
+
+      // Hit check during final catch window (generous & satisfying like Wii Sports!)
+      if (p >= 0.72) {
+        let saved = false;
+        let hitSide = null;
+        let fastPunch = false;
+
+        for (const side of ["left", "right"]) {
+          const h = state.hands[side];
+          const hx = h.x * width;
+          const hy = h.y * height;
+          const dist = Math.hypot(b.x - hx, b.y - hy);
+          if (dist <= gR + b.radius * 0.92) {
+            saved = true;
+            hitSide = side;
+            const handSpeed = Math.hypot(h.vx, h.vy);
+            if (handSpeed > 0.75) fastPunch = true;
+            h.hitPop = 1;
+            break;
+          }
+        }
+
+        // Torso block bonus when ball hits near chest at the very end
+        if (!saved && p >= 0.90 && state.torso.seen) {
+          const tx = state.torso.x * width;
+          const ty = state.torso.y * height;
+          if (Math.hypot(b.x - tx, b.y - ty) <= gR * 0.78 + b.radius * 0.7) {
+            saved = true;
+            hitSide = "torso";
+          }
+        }
+
+        if (saved) {
+          b.state = "saved";
+          b.deflectX = b.x;
+          b.deflectY = b.y;
+          b.deflectR = b.radius;
+          const sideSign = hitSide === "left" ? -1 : hitSide === "right" ? 1 : (Math.random() < 0.5 ? -1 : 1);
+          b.deflectVx = sideSign * (260 + Math.random() * 200);
+          b.deflectVy = -260 - Math.random() * 140;
+
+          state.saves += 1;
+          state.combo += 1;
+          if (state.combo > state.maxCombo) state.maxCombo = state.combo;
+
+          const basePts = b.isGolden ? 300 : 100;
+          const mult = state.combo >= 10 ? 3 : state.combo >= 5 ? 2 : 1;
+          const superBonus = fastPunch ? 50 : 0;
+          const gained = basePts * mult + superBonus;
+          state.score += gained;
+
+          state.flashColor = b.isGolden ? "#ffe066" : "#51cf66";
+          state.flashAlpha = b.isGolden ? 0.28 : 0.16;
+          state.screenShake = fastPunch || b.isGolden ? 7 : 4;
+
+          sfxSave(state.combo, b.isGolden);
+          burstParticles(b.x, b.y, b.isGolden ? "#ffd43b" : "#51cf66", b.isGolden ? 24 : 16, b.isGolden);
+
+          const label = b.isGolden
+            ? `GOLDEN +${gained}!`
+            : fastPunch
+              ? `SUPER SAVE +${gained}`
+              : `SAVE! +${gained}`;
+          addPopup(b.x, b.y - 24, label, b.isGolden ? "#ffd43b" : "#ffffff", b.isGolden || fastPunch ? 28 : 23);
+
+          // Combo bounce
+          hudCombo.classList.remove("pop");
+          void hudCombo.offsetWidth;
+          hudCombo.classList.add("pop");
+        } else if (p >= 1) {
+          // Missed (goal!)
+          b.state = "missed";
+          b.deflectX = b.x;
+          b.deflectY = b.y;
+          b.deflectR = b.radius;
+          b.deflectVx = 0;
+          b.deflectVy = 110;
+
+          state.misses += 1;
+          state.combo = 0;
+          state.goalFlash = 1;
+          state.netWave = 1;
+          state.screenShake = 9;
+          sfxMiss();
+          burstParticles(b.x, b.y, "#ff6b6b", 12, false);
+          addPopup(b.x, b.y - 20, "GOAL...", "#ff8787", 25);
+
+          if (state.mode === "lives") {
+            state.lives -= 1;
+            if (state.lives <= 0) {
+              updateHud();
+              finishGame();
+              return;
+            }
+          }
+        }
+      }
+    } else if (b.state === "saved" || b.state === "missed") {
+      b.deflectX += b.deflectVx * dt;
+      b.deflectY += b.deflectVy * dt;
+      b.deflectVy += 680 * dt;
+      b.rotation += b.spin * 1.4 * dt;
+      b.alpha -= dt * 1.9;
+      if (b.alpha <= 0) state.balls.splice(i, 1);
+    }
+  }
+
+  updateParticlesAndPopups(dt);
+  updateHud();
+}
+
+function updateParticlesAndPopups(dt) {
+  for (let i = state.particles.length - 1; i >= 0; i--) {
+    const pt = state.particles[i];
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.vy += 420 * dt;
+    pt.life -= dt;
+    if (pt.life <= 0) state.particles.splice(i, 1);
+  }
+  for (let i = state.popups.length - 1; i >= 0; i--) {
+    const pp = state.popups[i];
+    pp.y += pp.vy * dt;
+    pp.vy *= 0.94;
+    pp.life -= dt;
+    if (pp.life <= 0) state.popups.splice(i, 1);
+  }
+}
+
+// ---------------- Rendering ----------------
+function drawStadium() {
+  const horizonY = goalRect.y + goalRect.h * 0.62;
+  const transparentCam = state.inputMode === "camera" && state.camBg > 0 && state.phase !== "menu";
+  const bgAlpha = transparentCam ? Math.max(0.32, 1 - state.camBg * 1.15) : 1;
+
+  ctx.save();
+  ctx.globalAlpha = bgAlpha;
+
+  // Sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+  sky.addColorStop(0, "#1d75e8");
+  sky.addColorStop(0.55, "#4fb8ff");
+  sky.addColorStop(1, "#c8f2ff");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, width, horizonY);
+
+  // Soft stadium sunbeams
+  ctx.save();
+  ctx.globalAlpha = bgAlpha * 0.14;
+  ctx.fillStyle = "#fff9db";
+  for (let i = 0; i < 4; i++) {
+    const bx = width * (0.14 + i * 0.24);
+    ctx.beginPath();
+    ctx.moveTo(bx, 0);
+    ctx.lineTo(bx + 70, 0);
+    ctx.lineTo(bx - 120, horizonY);
+    ctx.lineTo(bx - 210, horizonY);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+
+  // Clouds
+  ctx.fillStyle = "rgba(255,255,255,0.72)";
+  const drift = (state.elapsed * 8) % (width + 240);
+  const drawCloud = (cx, cy, s) => {
+    const x = ((cx + drift) % (width + 240)) - 120;
+    ctx.beginPath();
+    ctx.arc(x, cy, 24 * s, 0, Math.PI * 2);
+    ctx.arc(x + 22 * s, cy - 8 * s, 28 * s, 0, Math.PI * 2);
+    ctx.arc(x + 48 * s, cy, 22 * s, 0, Math.PI * 2);
+    ctx.fill();
+  };
+  drawCloud(80, horizonY * 0.34, 0.9);
+  drawCloud(width * 0.6, horizonY * 0.25, 1.15);
+
+  // Stadium stands + bouncing crowd dots
+  const standTop = horizonY - goalRect.h * 0.42;
+  ctx.fillStyle = "#194370";
+  ctx.fillRect(0, standTop, width, horizonY - standTop);
+  ctx.fillStyle = "#e7f5ff";
+  ctx.fillRect(0, horizonY - 22, width, 22);
+
+  // Crowd silhouettes
+  const crowdColors = ["#ff6b6b", "#ffd43b", "#74c0fc", "#ffffff", "#63e6be", "#ffa94d"];
+  const step = Math.max(14, width / 38);
+  for (let row = 0; row < 3; row++) {
+    const ry = standTop + 14 + row * 18;
+    for (let x = 8, idx = row * 7; x < width; x += step, idx++) {
+      const bob = Math.sin(state.crowdPhase + idx * 0.9) * (state.combo >= 3 ? 4.5 : 1.8);
+      ctx.fillStyle = crowdColors[idx % crowdColors.length];
+      ctx.beginPath();
+      ctx.arc(x, ry + bob, 5.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Ad board strip
+  ctx.fillStyle = "#0e243d";
+  ctx.fillRect(0, horizonY - 20, width, 20);
+  ctx.fillStyle = "#ffd43b";
+  ctx.font = "800 11px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText("SUPER SAVE CUP  •  KEEP IT OUT!  •  슈퍼 세이브!", width / 2, horizonY - 6);
+
+  // Lush mowed turf pitch
+  const grass = ctx.createLinearGradient(0, horizonY, 0, height);
+  grass.addColorStop(0, "#3db849");
+  grass.addColorStop(0.5, "#4fd15d");
+  grass.addColorStop(1, "#2f9e44");
+  ctx.fillStyle = grass;
+  ctx.fillRect(0, horizonY, width, height - horizonY);
+
+  // Perspective mowing stripes
+  ctx.fillStyle = "rgba(255,255,255,0.08)";
+  for (let i = 0; i < 6; i++) {
+    const y1 = horizonY + ((height - horizonY) * i) / 6;
+    const y2 = horizonY + ((height - horizonY) * (i + 0.5)) / 6;
+    ctx.fillRect(0, y1, width, y2 - y1);
+  }
+
+  // Penalty box lines
+  ctx.strokeStyle = "rgba(255,255,255,0.68)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(0, goalRect.y + goalRect.h);
+  ctx.lineTo(width, goalRect.y + goalRect.h);
+  ctx.stroke();
+
+  const pTopW = goalRect.w * 1.05;
+  const pBotW = width * 1.15;
+  const pBotY = height;
+  ctx.beginPath();
+  ctx.moveTo((width - pTopW) / 2, goalRect.y + goalRect.h);
+  ctx.lineTo((width - pBotW) / 2, pBotY);
+  ctx.moveTo((width + pTopW) / 2, goalRect.y + goalRect.h);
+  ctx.lineTo((width + pBotW) / 2, pBotY);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawGoal() {
+  const { x, y, w, h } = goalRect;
+  const wave = Math.sin(state.elapsed * 22) * state.netWave * 7;
+
+  // Back net fill
+  ctx.save();
+  ctx.fillStyle = state.goalFlash > 0
+    ? `rgba(255, 107, 107, ${0.18 + state.goalFlash * 0.28})`
+    : "rgba(14, 36, 61, 0.12)";
+  ctx.fillRect(x, y, w, h);
+
+  // Net mesh
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.42)";
+  ctx.lineWidth = 1.2;
+  const cols = 14;
+  const rows = 8;
+  for (let i = 1; i < cols; i++) {
+    const lx = x + (w * i) / cols;
+    ctx.beginPath();
+    ctx.moveTo(lx, y);
+    ctx.quadraticCurveTo(lx + wave, y + h * 0.5, lx, y + h);
+    ctx.stroke();
+  }
+  for (let j = 1; j < rows; j++) {
+    const ly = y + (h * j) / rows;
+    ctx.beginPath();
+    ctx.moveTo(x, ly);
+    ctx.quadraticCurveTo(x + w * 0.5, ly + wave * 0.6, x + w, ly);
+    ctx.stroke();
+  }
+
+  // Goal posts + crossbar (crisp white 3D look)
+  const postW = Math.max(8, w * 0.022);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Drop shadow
+  ctx.strokeStyle = "rgba(0,0,0,0.22)";
+  ctx.lineWidth = postW + 4;
+  ctx.beginPath();
+  ctx.moveTo(x + 2, y + h + 2);
+  ctx.lineTo(x + 2, y + 4);
+  ctx.lineTo(x + w + 2, y + 4);
+  ctx.lineTo(x + w + 2, y + h + 2);
+  ctx.stroke();
+
+  // White frame
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = postW;
+  ctx.beginPath();
+  ctx.moveTo(x, y + h);
+  ctx.lineTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w, y + h);
+  ctx.stroke();
+
+  // Corner highlight accents
+  ctx.strokeStyle = "#ffd43b";
+  ctx.lineWidth = postW * 0.45;
+  ctx.beginPath();
+  ctx.moveTo(x, y + 26); ctx.lineTo(x, y); ctx.lineTo(x + 26, y);
+  ctx.moveTo(x + w - 26, y); ctx.lineTo(x + w, y); ctx.lineTo(x + w, y + 26);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawKickerSilhouette() {
+  // Subtle kicker marker near penalty spot for anticipation
+  const kx = width * (0.5 + (state.kickerTargetX - 0.5) * 0.14);
+  const ky = goalRect.y + goalRect.h + (height - (goalRect.y + goalRect.h)) * 0.66;
+  if (ky > height - 10) return;
+
+  ctx.save();
+  const s = Math.max(0.75, Math.min(1.25, width / 420));
+  const jump = Math.sin(state.kickerAnim * Math.PI) * 14 * s;
+  ctx.translate(kx, ky - jump);
+
+  // Shadow
+  ctx.fillStyle = "rgba(0,0,0,0.2)";
+  ctx.beginPath();
+  ctx.ellipse(0, 20 * s + jump, 20 * s, 6 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Small jersey + head
+  ctx.fillStyle = "#ff5b5b";
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(-13 * s, -8 * s, 26 * s, 26 * s, 7 * s) : ctx.rect(-13 * s, -8 * s, 26 * s, 26 * s);
+  ctx.fill();
+  ctx.fillStyle = "#ffd8a8";
+  ctx.beginPath();
+  ctx.arc(0, -18 * s, 10 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2b2d42";
+  ctx.beginPath();
+  ctx.arc(0, -21 * s, 9.5 * s, Math.PI, 0);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawTelegraphs() {
+  for (const b of state.balls) {
+    if (b.state !== "telegraph") continue;
+    const tx = goalRect.x + b.targetGx * goalRect.w;
+    const ty = goalRect.y + b.targetGy * goalRect.h;
+    const p = Math.min(1, b.t / b.telegraphTime);
+    const outerR = (54 - 28 * p) * Math.max(0.8, goalRect.w / 420);
+
+    ctx.save();
+    ctx.strokeStyle = b.isGolden ? `rgba(255, 212, 59, ${0.45 + 0.5 * p})` : `rgba(255, 255, 255, ${0.45 + 0.5 * p})`;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(tx, ty, outerR, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = b.isGolden ? "rgba(255, 212, 59, 0.22)" : "rgba(255, 91, 91, 0.22)";
+    ctx.beginPath();
+    ctx.arc(tx, ty, outerR * 0.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner dot
+    ctx.fillStyle = b.isGolden ? "#ffd43b" : "#ff5b5b";
+    ctx.beginPath();
+    ctx.arc(tx, ty, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+}
+
+function drawSoccerBall(x, y, r, rot, isGolden, alpha = 1) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.rotate(rot);
+
+  // Outer glow for golden ball
+  if (isGolden) {
+    const glow = ctx.createRadialGradient(0, 0, r * 0.4, 0, 0, r * 1.9);
+    glow.addColorStop(0, "rgba(255, 212, 59, 0.65)");
+    glow.addColorStop(1, "rgba(255, 212, 59, 0)");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 1.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Ball sphere
+  const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.1, 0, 0, r);
+  if (isGolden) {
+    grad.addColorStop(0, "#fff9db");
+    grad.addColorStop(0.55, "#ffd43b");
+    grad.addColorStop(1, "#e67700");
+  } else {
+    grad.addColorStop(0, "#ffffff");
+    grad.addColorStop(0.75, "#f1f3f5");
+    grad.addColorStop(1, "#adb5bd");
+  }
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.lineWidth = Math.max(1.5, r * 0.08);
+  ctx.strokeStyle = isGolden ? "#9c5700" : "#1e293b";
+  ctx.stroke();
+
+  // Classic pentagon pattern
+  ctx.fillStyle = isGolden ? "#9c5700" : "#1e293b";
+  const drawPent = (px, py, pr) => {
+    ctx.beginPath();
+    for (let i = 0; i < 5; i++) {
+      const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+      const vx = px + Math.cos(a) * pr;
+      const vy = py + Math.sin(a) * pr;
+      if (i === 0) ctx.moveTo(vx, vy);
+      else ctx.lineTo(vx, vy);
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+  drawPent(0, 0, r * 0.36);
+  for (let i = 0; i < 5; i++) {
+    const a = (i * Math.PI * 2) / 5 - Math.PI / 2;
+    drawPent(Math.cos(a) * r * 0.85, Math.sin(a) * r * 0.85, r * 0.24);
+  }
+
+  ctx.restore();
+}
+
+function drawBalls() {
+  // Draw small balls first so incoming balls layer cleanly on top
+  const sorted = [...state.balls].sort((a, b) => (a.radius || 0) - (b.radius || 0));
+  for (const b of sorted) {
+    if (b.state === "flying") {
+      // Grass shadow
+      const p = Math.min(1, b.t / b.flightTime);
+      const sy = goalRect.y + goalRect.h + (height - (goalRect.y + goalRect.h)) * 0.55 * (1 - p);
+      ctx.save();
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
+      ctx.beginPath();
+      ctx.ellipse(b.x, Math.min(height - 12, sy), b.radius * 0.9, b.radius * 0.32, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Speed trail for curve or golden balls
+      if (b.isGolden || b.curveAmp !== 0) {
+        const pPrev = Math.max(0, p - 0.10);
+        const prev = getBallPosition(b, pPrev);
+        ctx.save();
+        ctx.strokeStyle = b.isGolden ? "rgba(255,212,59,0.5)" : "rgba(255,255,255,0.45)";
+        ctx.lineWidth = b.radius * 0.95;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+      drawSoccerBall(b.x, b.y, b.radius, b.rotation, b.isGolden, 1);
+    } else if (b.state === "saved" || b.state === "missed") {
+      drawSoccerBall(b.deflectX, b.deflectY, b.deflectR, b.rotation, b.isGolden, Math.max(0, b.alpha));
+    }
+  }
+}
+
+function drawGlove(x, y, radius, isRight, seen, hitPop) {
+  const scale = 1 + hitPop * 0.24;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(isRight ? -scale : scale, scale);
+  ctx.globalAlpha = seen ? 0.96 : 0.42;
+
+  // Catch ring halo
+  ctx.strokeStyle = hitPop > 0.1 ? "rgba(81, 207, 102, 0.95)" : "rgba(255, 255, 255, 0.65)";
+  ctx.lineWidth = hitPop > 0.1 ? 5 : 2.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Wrist strap
+  ctx.fillStyle = "#1971c2";
+  ctx.beginPath();
+  ctx.roundRect ? ctx.roundRect(-radius * 0.36, radius * 0.36, radius * 0.72, radius * 0.34, 8) : ctx.rect(-radius * 0.36, radius * 0.36, radius * 0.72, radius * 0.34);
+  ctx.fill();
+
+  // Palm base
+  ctx.fillStyle = "#ff5b5b";
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(0, 0, radius * 0.56, radius * 0.62, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Thumb
+  ctx.fillStyle = "#ffd43b";
+  ctx.beginPath();
+  ctx.ellipse(radius * 0.48, radius * 0.08, radius * 0.22, radius * 0.32, -0.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Grip dots
+  ctx.fillStyle = "#fff";
+  [-0.2, 0, 0.2].forEach(ox => {
+    ctx.beginPath();
+    ctx.arc(radius * ox, -radius * 0.16, radius * 0.08, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  ctx.restore();
+}
+
+function drawParticlesAndPopups() {
+  for (const pt of state.particles) {
+    const a = Math.max(0, pt.life / pt.maxLife);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.fillStyle = pt.color;
+    ctx.translate(pt.x, pt.y);
+    if (pt.shape === "star") {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI) / 4;
+        const rr = i % 2 === 0 ? pt.r * 1.45 : pt.r * 0.55;
+        if (i === 0) ctx.moveTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+        else ctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr);
+      }
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  for (const pp of state.popups) {
+    const a = Math.min(1, (pp.life / pp.maxLife) * 1.6);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.font = `900 ${pp.size}px "Pretendard", -apple-system, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "rgba(14, 36, 61, 0.85)";
+    ctx.strokeText(pp.text, pp.x, pp.y);
+    ctx.fillStyle = pp.color;
+    ctx.fillText(pp.text, pp.x, pp.y);
+    ctx.restore();
+  }
+}
+
+function drawCountdown() {
+  if (state.phase !== "countdown") return;
+  const num = Math.max(1, Math.ceil(state.countdownTimer));
+  ctx.save();
+  ctx.fillStyle = "rgba(14, 36, 61, 0.25)";
+  ctx.fillRect(0, 0, width, height);
+  ctx.font = `900 ${Math.min(130, width * 0.30)}px sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 10;
+  ctx.strokeStyle = "#0e243d";
+  ctx.strokeText(String(num), width / 2, height * 0.48);
+  ctx.fillStyle = "#ffd43b";
+  ctx.fillText(String(num), width / 2, height * 0.48);
+  ctx.font = "800 18px sans-serif";
+  ctx.fillStyle = "#fff";
+  const hint = state.inputMode === "camera" ? "양손을 들어 준비하세요! 🙌" : "손가락이나 마우스로 장갑을 움직여 보세요!";
+  ctx.fillText(hint, width / 2, height * 0.64);
+  ctx.restore();
+}
+
+function render() {
+  ctx.save();
+  ctx.clearRect(0, 0, width, height);
+
+  if (state.screenShake > 0.2) {
+    const sx = (Math.random() - 0.5) * state.screenShake * 2;
+    const sy = (Math.random() - 0.5) * state.screenShake * 2;
+    ctx.translate(sx, sy);
+  }
+
+  drawStadium();
+  drawGoal();
+  drawTelegraphs();
+  drawKickerSilhouette();
+  drawBalls();
+
+  // Gloves & subtle torso silhouette during play
+  if (state.phase === "countdown" || state.phase === "playing" || state.phase === "paused") {
+    const gR = gloveRadiusPx();
+    if (state.torso.seen && state.inputMode === "camera") {
+      ctx.save();
+      ctx.strokeStyle = "rgba(255,255,255,0.28)";
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(state.torso.x * width, state.torso.y * height, gR * 0.72, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+    drawGlove(state.hands.left.x * width, state.hands.left.y * height, gR, false, state.hands.left.seen, state.hands.left.hitPop);
+    drawGlove(state.hands.right.x * width, state.hands.right.y * height, gR, true, state.hands.right.seen, state.hands.right.hitPop);
+  }
+
+  drawParticlesAndPopups();
+  drawCountdown();
+
+  // Screen flash on save / golden save / goal
+  if (state.flashAlpha > 0.01) {
+    ctx.fillStyle = state.flashColor;
+    ctx.globalAlpha = state.flashAlpha;
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalAlpha = 1;
+  } else if (state.goalFlash > 0.01) {
+    ctx.fillStyle = `rgba(255, 59, 48, ${state.goalFlash * 0.25})`;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  ctx.restore();
+}
+
+// ---------------- Main Loop ----------------
+function loop(nowMs) {
+  if (!state.lastFrameTime) state.lastFrameTime = nowMs;
+  const dt = Math.min(0.05, Math.max(0.001, (nowMs - state.lastFrameTime) / 1000));
+  state.lastFrameTime = nowMs;
+
+  if (state.phase === "countdown" || state.phase === "playing") {
+    updatePoseTracking(nowMs);
+    drawPip();
+  }
+  update(dt);
+  render();
+  requestAnimationFrame(loop);
+}
+
+// ---------------- Events ----------------
+document.getElementById("modeSelect").addEventListener("click", e => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  state.mode = btn.dataset.mode;
+  savePrefs();
+  syncUI();
+});
+
+document.getElementById("diffSelect").addEventListener("click", e => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  state.diff = btn.dataset.diff;
+  savePrefs();
+  syncUI();
+});
+
+document.getElementById("gloveSelect").addEventListener("click", e => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  state.gloveSize = btn.dataset.glove;
+  savePrefs();
+  syncUI();
+});
+
+document.getElementById("camBgSelect").addEventListener("click", e => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  state.camBg = Number(btn.dataset.cambg);
+  savePrefs();
+  syncUI();
+});
+
+document.getElementById("pipSelect").addEventListener("click", e => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  state.showPip = btn.dataset.pip === "on";
+  savePrefs();
+  syncUI();
+});
+
+rangeSens.addEventListener("input", () => {
+  state.sens = parseFloat(rangeSens.value);
+  valSens.textContent = `${state.sens.toFixed(2)}×`;
+  savePrefs();
+});
+
+btnSound.addEventListener("click", () => {
+  state.soundOn = !state.soundOn;
+  savePrefs();
+  syncUI();
+});
+
+btnSettings.addEventListener("click", () => {
+  if (state.phase === "playing" || state.phase === "countdown") {
+    state.phase = "paused";
+    settingsOverlay.classList.remove("hidden");
+    applyCameraVisibility();
+  }
+});
+
+document.getElementById("btnResume").addEventListener("click", () => {
+  settingsOverlay.classList.add("hidden");
+  state.phase = state.countdownTimer > 0 ? "countdown" : "playing";
+  applyCameraVisibility();
+});
+
+document.getElementById("btnRestart").addEventListener("click", () => {
+  beginCountdown();
+});
+
+document.getElementById("btnGoHome").addEventListener("click", () => {
+  stopCamera();
+  state.phase = "menu";
+  hud.classList.remove("visible");
+  modeBadge.classList.remove("visible");
+  settingsOverlay.classList.add("hidden");
+  resultOverlay.classList.add("hidden");
+  startOverlay.classList.remove("hidden");
+  applyCameraVisibility();
+  syncUI();
+});
+
+document.getElementById("btnStartCamera").addEventListener("click", () => {
+  ensureAudio();
+  startCameraAndModel();
+});
+
+document.getElementById("btnStartTouch").addEventListener("click", () => {
+  ensureAudio();
+  state.inputMode = "touch";
+  beginCountdown();
+});
+
+document.getElementById("btnCancelLoad").addEventListener("click", () => {
+  loadingCanceled = true;
+  loadOverlay.classList.add("hidden");
+  state.inputMode = "touch";
+  beginCountdown();
+});
+
+document.getElementById("btnOpenTips").addEventListener("click", () => {
+  startOverlay.classList.add("hidden");
+  tipsOverlay.classList.remove("hidden");
+});
+
+document.getElementById("btnCloseTips").addEventListener("click", () => {
+  tipsOverlay.classList.add("hidden");
+  startOverlay.classList.remove("hidden");
+});
+
+document.getElementById("btnPlayAgain").addEventListener("click", () => {
+  beginCountdown();
+});
+
+document.getElementById("btnResultHome").addEventListener("click", () => {
+  resultOverlay.classList.add("hidden");
+  hud.classList.remove("visible");
+  modeBadge.classList.remove("visible");
+  state.phase = "menu";
+  applyCameraVisibility();
+  startOverlay.classList.remove("hidden");
+  syncUI();
+});
+
+checkCameraSupport();
+syncUI();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
